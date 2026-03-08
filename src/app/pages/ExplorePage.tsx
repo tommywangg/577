@@ -165,7 +165,9 @@ export function ExplorePage() {
                 </h4>
 
                 <input
-                  type="date"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="YYYY-MM-DD"
                   value={selectedDate}
                   onChange={(e) => setSelectedDate(e.target.value)}
                   className="w-full px-3 py-2 rounded-lg outline-none"

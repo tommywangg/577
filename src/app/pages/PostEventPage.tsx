@@ -5,6 +5,8 @@ import { Upload, MapPin } from 'lucide-react';
 import { useEvents } from '../context/EventsContext';
 import { useAuth } from '../context/AuthContext';
 import { ApiError } from '../lib/api';
+import { isValidEventDate, isValidEventTime } from '../lib/eventDate';
+import { setLocalEventImage } from '../lib/localEventImage';
 
 interface GeocodeResult {
   lat: string;
@@ -37,6 +39,9 @@ export function PostEventPage() {
   const { user } = useAuth();
   const [errorMessage, setErrorMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [localImagePreview, setLocalImagePreview] = useState('');
+  const [localImageDataUrl, setLocalImageDataUrl] = useState('');
+  const [localImageName, setLocalImageName] = useState('');
   const [formData, setFormData] = useState({
     title: '',
     description: '',
@@ -61,13 +66,16 @@ export function PostEventPage() {
     if (limit > 5000) return 'Participant limit is too large.';
 
     if (!formData.date) return 'Please choose a date.';
+    if (!isValidEventDate(formData.date)) return 'Date must be in YYYY-MM-DD format.';
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const selectedDate = new Date(formData.date);
     if (Number.isNaN(selectedDate.getTime())) return 'Date format is invalid.';
     if (selectedDate < today) return 'Event date cannot be in the past.';
 
-    if (!/^\d{2}:\d{2}$/.test(formData.time)) return 'Time format is invalid.';
+    if (!isValidEventTime(formData.time)) {
+      return 'Time must be a valid 24-hour value (00:00 to 23:59).';
+    }
 
     if (formData.phone && !/^[0-9()+\-\s]{7,25}$/.test(formData.phone)) {
       return 'Phone format is invalid.';
@@ -122,6 +130,10 @@ export function PostEventPage() {
         location: location || undefined,
       });
 
+      if (!formData.imageUrl && localImageDataUrl) {
+        setLocalEventImage(created.id, localImageDataUrl);
+      }
+
       navigate('/event/' + created.id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -143,6 +155,33 @@ export function PostEventPage() {
       ...formData,
       [e.target.name]: e.target.value,
     });
+  };
+
+  const handleLocalImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMessage('Please choose an image file.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result) {
+        setErrorMessage('Failed to load image preview.');
+        return;
+      }
+
+      setLocalImagePreview(result);
+      setLocalImageDataUrl(result);
+      setLocalImageName(file.name);
+      setErrorMessage('');
+    };
+    reader.onerror = () => {
+      setErrorMessage('Failed to read the selected image.');
+    };
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -383,7 +422,9 @@ export function PostEventPage() {
                       <input
                         id="date"
                         name="date"
-                        type="date"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="YYYY-MM-DD"
                         value={formData.date}
                         onChange={handleChange}
                         required
@@ -692,8 +733,49 @@ export function PostEventPage() {
                     Paste an image URL
                   </p>
                   <p style={{ fontSize: '14px', color: '#6B6B6B', marginBottom: '16px', textAlign: 'center' }}>
-                    The backend currently stores an image link, not a file upload
+                    Quick option: choose a local file for preview. Publish uses URL unless backend supports uploads.
                   </p>
+
+                  <label
+                    htmlFor="localImageFile"
+                    className="w-full inline-flex items-center justify-center px-4 py-3 rounded-lg transition-all"
+                    style={{
+                      fontSize: '14px',
+                      fontWeight: 500,
+                      color: '#2E1A1A',
+                      backgroundColor: '#FFFFFF',
+                      border: '1px solid #E5E2DA',
+                      cursor: 'pointer',
+                      marginBottom: '12px',
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = '#C2B280';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = '#E5E2DA';
+                    }}
+                  >
+                    Choose from device
+                  </label>
+                  <input
+                    id="localImageFile"
+                    type="file"
+                    accept="image/*"
+                    onChange={handleLocalImageSelect}
+                    style={{ display: 'none' }}
+                  />
+                  {localImageName && (
+                    <p
+                      style={{
+                        fontSize: '12px',
+                        color: '#6B6B6B',
+                        textAlign: 'center',
+                        marginBottom: '12px',
+                      }}
+                    >
+                      Selected: {localImageName}
+                    </p>
+                  )}
 
                   <input
                     name="imageUrl"
@@ -716,10 +798,10 @@ export function PostEventPage() {
                     }}
                   />
 
-                  {formData.imageUrl && (
+                  {(formData.imageUrl || localImagePreview) && (
                     <div className="mt-4 rounded-lg overflow-hidden" style={{ backgroundColor: '#FFFFFF' }}>
                       <img
-                        src={formData.imageUrl}
+                        src={formData.imageUrl || localImagePreview}
                         alt="Event preview"
                         className="w-full object-cover"
                         style={{ height: '180px' }}

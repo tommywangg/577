@@ -6,7 +6,12 @@ import { categories } from '../data/eventsData';
 import { ApiError } from '../lib/api';
 import { ArrowLeft, Calendar, MapPin, Users, Mail, Phone, Share2 } from 'lucide-react';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
-import { formatEventDateLabel } from '../lib/eventDate';
+import {
+  formatEventDateLabel,
+  formatEventTimeLabel,
+  isValidEventDate,
+  isValidEventTime,
+} from '../lib/eventDate';
 
 function formatEventDate(date: string) {
   return formatEventDateLabel(date, {
@@ -15,10 +20,6 @@ function formatEventDate(date: string) {
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function formatEventTime(time: string) {
-  return /^\d{2}:\d{2}$/.test(time) ? time : 'Time TBD';
 }
 
 function splitAddress(address: string) {
@@ -125,7 +126,7 @@ export function EventDetailPage() {
   const isFull = event.currentParticipants >= event.participantLimit;
   const categoryOptions = categories.filter((item) => item !== 'All');
   const displayDate = formatEventDate(event.date);
-  const displayTime = formatEventTime(event.time);
+  const displayTime = formatEventTimeLabel(event.time);
   const addressParts = splitAddress(event.address);
 
   const handleEditFieldChange = (
@@ -137,6 +138,15 @@ export function EventDetailPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!id) return;
+
+    if (!isValidEventTime(editForm.time)) {
+      setActionError('Time must be a valid 24-hour value (00:00 to 23:59).');
+      return;
+    }
+    if (!isValidEventDate(editForm.date)) {
+      setActionError('Date must be in YYYY-MM-DD format.');
+      return;
+    }
 
     setIsSaving(true);
     setActionError(null);
@@ -227,11 +237,11 @@ export function EventDetailPage() {
       setJoinNotice('Joined successfully.');
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) {
-        setActionError('Join is blocked by backend permissions (403). Ask backend for an attend/join API.');
+        setJoinNotice('Join failed: backend forbids this operation (403). Backend needs a dedicated join/attend API.');
       } else if (error instanceof ApiError && error.status === 401) {
-        setActionError('Please sign in first.');
+        setJoinNotice('Please sign in first.');
       } else {
-        setActionError(error instanceof Error ? error.message : 'Failed to join event.');
+        setJoinNotice(error instanceof Error ? error.message : 'Failed to join event.');
       }
     } finally {
       setIsJoining(false);
@@ -477,6 +487,11 @@ export function EventDetailPage() {
                   {joinNotice}
                 </p>
               )}
+              {actionError && (
+                <p className="mt-3" style={{ fontSize: '13px', color: '#B45309', textAlign: 'center' }}>
+                  {actionError}
+                </p>
+              )}
             </div>
 
             {isOwner && (
@@ -616,7 +631,9 @@ export function EventDetailPage() {
                 <div className="grid grid-cols-2 gap-3">
                   <input
                     name="date"
-                    type="date"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="YYYY-MM-DD"
                     value={editForm.date}
                     onChange={handleEditFieldChange}
                     required

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { type Event } from '../data/eventsData';
 import { apiRequest } from '../lib/api';
+import { getLocalEventImage } from '../lib/localEventImage';
 
 interface EventRead {
   id: string;
@@ -105,11 +106,13 @@ function normalizeEvent(raw: EventRead): Event {
       ? raw.location
       : DEFAULT_LOCATION;
 
+  const localImage = getLocalEventImage(raw.id);
+
   return {
     id: raw.id,
     title: cleanText(raw.title, 'Untitled Event'),
     description: cleanText(raw.description),
-    image: cleanText(raw.image),
+    image: cleanText(raw.image) || localImage || '',
     category: cleanText(raw.category, 'Social'),
     date: cleanText(raw.date),
     time: cleanText(raw.time),

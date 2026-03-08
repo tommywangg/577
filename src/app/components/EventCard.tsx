@@ -2,7 +2,7 @@ import { Calendar, MapPin, Users, Bookmark } from 'lucide-react';
 import { Event } from '../data/eventsData';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import { useBookmarks } from '../context/BookmarkContext';
-import { formatEventDateLabel } from '../lib/eventDate';
+import { formatEventDateLabel, formatEventTimeLabel } from '../lib/eventDate';
 
 interface EventCardProps {
   event: Event;
@@ -15,10 +15,6 @@ function formatEventDate(date: string) {
     day: 'numeric',
     year: 'numeric',
   });
-}
-
-function formatEventTime(time: string) {
-  return /^\d{2}:\d{2}$/.test(time) ? time : 'Time TBD';
 }
 
 function getAddressPreview(address: string) {
@@ -42,7 +38,7 @@ export function EventCard({ event, onClick }: EventCardProps) {
   const spotsLeft = event.participantLimit - event.currentParticipants;
   const bookmarked = isBookmarked ? isBookmarked(event.id) : false;
   const displayDate = formatEventDate(event.date);
-  const displayTime = formatEventTime(event.time);
+  const displayTime = formatEventTimeLabel(event.time);
   const locationPreview = getAddressPreview(event.address);
   
   const handleBookmarkClick = (e: React.MouseEvent) => {

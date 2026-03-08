@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Event } from '../data/eventsData';
-import { formatEventDateLabel } from '../lib/eventDate';
+import { formatEventDateLabel, formatEventTimeLabel } from '../lib/eventDate';
 
 interface EventMapProps {
   events: Event[];
@@ -99,6 +99,7 @@ export function EventMap({
         day: 'numeric',
         year: 'numeric',
       });
+      const displayTime = formatEventTimeLabel(event.time);
       const marker = L.marker([event.latitude, event.longitude], {
         icon: createCustomIcon(isHovered),
       });
@@ -115,7 +116,7 @@ export function EventMap({
             ${event.title}
           </h4>
           <p style="margin: 0 0 4px 0; font-size: 12px; color: #6B6B6B;">
-            📅 ${displayDate} at ${event.time}
+            📅 ${displayDate} at ${displayTime}
           </p>
           <p style="margin: 0 0 4px 0; font-size: 12px; color: #6B6B6B;">
             📍 ${event.address.split(',')[0]}
