@@ -10,6 +10,7 @@ import {
 import { type Event } from '../data/eventsData';
 import { apiRequest } from '../lib/api';
 import { getLocalEventImage } from '../lib/localEventImage';
+import { isValidEventTime } from '../lib/eventDate';
 
 interface EventRead {
   id: string;
@@ -129,6 +130,18 @@ function normalizeEvent(raw: EventRead): Event {
   };
 }
 
+function shouldHideEvent(event: Event): boolean {
+  const emptyAddress = !event.address.trim();
+  const emptyDescription = !event.description.trim();
+  const emptyOrganizer = !event.organizerName.trim() || event.organizerName === 'Organizer TBD';
+  const badTime = !isValidEventTime(event.time);
+  const placeholderTitle = event.title === 'Untitled Event';
+  const badDate = !event.date.trim() || event.date.length < 10;
+
+  // Hide obvious placeholder/seed garbage records from backend.
+  return placeholderTitle && emptyAddress && emptyDescription && emptyOrganizer && (badTime || badDate);
+}
+
 function buildEventsQuery(params: ListEventsParams = {}) {
   const query = new URLSearchParams();
 
@@ -154,8 +167,9 @@ export function EventsProvider({ children }: { children: ReactNode }) {
 
     try {
       const data = await apiRequest<EventListResponse>(`/api/v1/events${buildEventsQuery(params)}`);
-      setEvents(data.events.map(normalizeEvent));
-      setTotal(data.total);
+      const normalized = data.events.map(normalizeEvent).filter((event) => !shouldHideEvent(event));
+      setEvents(normalized);
+      setTotal(normalized.length);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch events.';
       setError(message);
@@ -175,6 +189,7 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     try {
       const data = await apiRequest<EventResponse>(`/api/v1/events/${id}`);
       const normalized = normalizeEvent(data.event);
+      if (shouldHideEvent(normalized)) return null;
       setEvents((prev) => {
         if (prev.some((item) => item.id === normalized.id)) return prev;
         return [normalized, ...prev];
