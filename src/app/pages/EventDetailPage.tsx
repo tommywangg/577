@@ -12,6 +12,15 @@ import {
   isValidEventDate,
   isValidEventTime,
 } from '../lib/eventDate';
+import {
+  getEventCheckins,
+  getOrCreateEventCheckinCode,
+  hasUserCheckedIn,
+  recordEventCheckin,
+  verifyEventCheckinCode,
+  type EventCheckinRecord,
+} from '../lib/eventCheckin';
+import { awardBadgesForUser } from '../lib/badges';
 
 function formatEventDate(date: string) {
   return formatEventDateLabel(date, {
@@ -42,8 +51,14 @@ export function EventDetailPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
+  const [isCheckingIn, setIsCheckingIn] = useState(false);
+  const [isCheckedIn, setIsCheckedIn] = useState(false);
+  const [checkinCodeInput, setCheckinCodeInput] = useState('');
+  const [eventCheckinCode, setEventCheckinCode] = useState('');
+  const [checkinRecords, setCheckinRecords] = useState<EventCheckinRecord[]>([]);
   const [actionError, setActionError] = useState<string | null>(null);
   const [joinNotice, setJoinNotice] = useState<string | null>(null);
+  const [checkinNotice, setCheckinNotice] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const [editForm, setEditForm] = useState({
     title: '',
@@ -96,6 +111,23 @@ export function EventDetailPage() {
       organizerPhone: event.organizerPhone || '',
     });
   }, [event]);
+
+  useEffect(() => {
+    if (!event) {
+      setIsCheckedIn(false);
+      return;
+    }
+
+    setEventCheckinCode(getOrCreateEventCheckinCode(event.id));
+    setCheckinRecords(getEventCheckins(event.id));
+
+    if (!user) {
+      setIsCheckedIn(false);
+      return;
+    }
+
+    setIsCheckedIn(hasUserCheckedIn(event.id, user.id));
+  }, [event, user]);
 
   if (!event) {
     return (
@@ -208,26 +240,8 @@ export function EventDetailPage() {
     }
   };
 
-  const handleJoinEvent = async () => {
-    if (isJoining) return;
-    setJoinNotice(null);
-    setActionError(null);
-
-    if (!user) {
-      navigate('/login');
-      return;
-    }
-
-    if (event.userId === user.id) {
-      setJoinNotice('You are the organizer of this event.');
-      return;
-    }
-
-    if (event.currentParticipants >= event.participantLimit) {
-      setJoinNotice('This event is full.');
-      return;
-    }
-
+  const attemptJoinEvent = async () => {
+    if (isJoining || !event) return;
     setIsJoining(true);
     try {
       const updated = await updateEvent(event.id, {
@@ -245,6 +259,92 @@ export function EventDetailPage() {
       }
     } finally {
       setIsJoining(false);
+    }
+  };
+
+  const handleJoinEvent = async () => {
+    if (isJoining) return;
+    setActionError(null);
+
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+    if (isOwner) {
+      setJoinNotice('You are the organizer of this event.');
+      return;
+    }
+    if (isFull) {
+      setJoinNotice('This event is full.');
+      return;
+    }
+
+    await attemptJoinEvent();
+  };
+
+  const handleEventCheckin = async () => {
+    if (isCheckingIn) return;
+    setCheckinNotice(null);
+
+    if (!user) {
+      navigate('/login');
+      return;
+    }
+
+    if (isOwner) {
+      setCheckinNotice('Organizer does not need attendee check-in.');
+      return;
+    }
+
+    if (!event) return;
+
+    if (isCheckedIn) {
+      setCheckinNotice('You are already checked in.');
+      return;
+    }
+
+    const normalizedCode = checkinCodeInput.trim().toUpperCase();
+    if (!normalizedCode) {
+      setCheckinNotice('Enter the event check-in code first.');
+      return;
+    }
+
+    if (!verifyEventCheckinCode(event.id, normalizedCode)) {
+      setCheckinNotice('Invalid check-in code. Please ask organizer for the correct code.');
+      return;
+    }
+
+    setIsCheckingIn(true);
+    try {
+      const record = recordEventCheckin(event.id, user.id, {
+        title: event.title,
+        category: event.category,
+        address: event.address,
+        latitude: event.latitude,
+        longitude: event.longitude,
+      });
+      const badgeResult = awardBadgesForUser(user.id);
+      setIsCheckedIn(true);
+      setCheckinRecords((prev) => [record, ...prev]);
+      setCheckinCodeInput('');
+      const badgeSuffix =
+        badgeResult.newlyAwarded.length > 0
+          ? ` New badge${badgeResult.newlyAwarded.length > 1 ? 's' : ''}: ${badgeResult.newlyAwarded
+              .map((badge) => badge.name)
+              .join(', ')}.`
+          : '';
+      setCheckinNotice(
+        `Check-in completed at ${new Date(record.checkedInAt).toLocaleString('en-US', {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        })}.${badgeSuffix}`
+      );
+    } catch (error) {
+      setCheckinNotice(error instanceof Error ? error.message : 'Check-in failed.');
+    } finally {
+      setIsCheckingIn(false);
     }
   };
 
@@ -452,7 +552,9 @@ export function EventDetailPage() {
               }}
             >
               <button
-                onClick={handleJoinEvent}
+                onClick={() => {
+                  void handleJoinEvent();
+                }}
                 disabled={isJoining || isOwner || isFull}
                 className="w-full py-3 rounded-full transition-all duration-200 mb-4"
                 style={{
@@ -476,7 +578,13 @@ export function EventDetailPage() {
                   e.currentTarget.style.boxShadow = '0 4px 12px rgba(46, 26, 26, 0.2)';
                 }}
               >
-                {isOwner ? 'Organizer Event' : isFull ? 'Event Full' : isJoining ? 'Joining...' : 'Join Event'}
+                {isOwner
+                  ? 'Organizer Event'
+                  : isFull
+                    ? 'Event Full'
+                    : isJoining
+                      ? 'Joining...'
+                      : 'Join Event'}
               </button>
 
               <p style={{ fontSize: '12px', color: '#6B6B6B', textAlign: 'center' }}>
@@ -490,6 +598,127 @@ export function EventDetailPage() {
               {actionError && (
                 <p className="mt-3" style={{ fontSize: '13px', color: '#B45309', textAlign: 'center' }}>
                   {actionError}
+                </p>
+              )}
+            </div>
+
+            <div
+              className="rounded-xl p-6"
+              style={{
+                backgroundColor: '#FFFFFF',
+                boxShadow: '0 4px 12px rgba(46, 26, 26, 0.06)',
+              }}
+            >
+              {isOwner ? (
+                <>
+                  <h3
+                    className="mb-3"
+                    style={{ fontSize: '18px', fontWeight: 600, color: '#2E1A1A' }}
+                  >
+                    Event Check-in Code
+                  </h3>
+                  <div
+                    className="rounded-lg px-4 py-3 mb-3"
+                    style={{
+                      border: '1px dashed #C2B280',
+                      backgroundColor: '#F5F3EE',
+                      textAlign: 'center',
+                    }}
+                  >
+                    <p style={{ fontSize: '12px', color: '#6B6B6B', marginBottom: '8px' }}>
+                      Share this code at the venue
+                    </p>
+                    <p
+                      style={{
+                        fontSize: '24px',
+                        letterSpacing: '2px',
+                        fontWeight: 600,
+                        color: '#2E1A1A',
+                      }}
+                    >
+                      {eventCheckinCode}
+                    </p>
+                  </div>
+
+                  <p style={{ fontSize: '12px', color: '#6B6B6B', textAlign: 'center' }}>
+                    Attendees must enter this code to complete check-in
+                  </p>
+
+                  <div className="mt-4">
+                    <p style={{ fontSize: '14px', color: '#2E1A1A', fontWeight: 500, marginBottom: '8px' }}>
+                      Recent Check-ins
+                    </p>
+                    {checkinRecords.length === 0 ? (
+                      <p style={{ fontSize: '13px', color: '#6B6B6B' }}>No check-ins yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {checkinRecords.slice(0, 5).map((record) => (
+                          <div
+                            key={`${record.userId}-${record.checkedInAt}`}
+                            className="rounded-lg px-3 py-2"
+                            style={{ backgroundColor: '#F5F3EE' }}
+                          >
+                            <p style={{ fontSize: '13px', color: '#2E1A1A', fontWeight: 500 }}>
+                              User #{record.userId}
+                            </p>
+                            <p style={{ fontSize: '12px', color: '#6B6B6B' }}>
+                              {new Date(record.checkedInAt).toLocaleString('en-US')}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <h3
+                    className="mb-3"
+                    style={{ fontSize: '18px', fontWeight: 600, color: '#2E1A1A' }}
+                  >
+                    Event Check-in
+                  </h3>
+                  <input
+                    value={checkinCodeInput}
+                    onChange={(e) => setCheckinCodeInput(e.target.value.toUpperCase())}
+                    placeholder="Enter check-in code"
+                    className="w-full px-4 py-3 rounded-lg outline-none mb-3"
+                    style={{
+                      border: '1px solid #E5E2DA',
+                      backgroundColor: '#F5F3EE',
+                      fontSize: '14px',
+                      color: '#2E1A1A',
+                      textTransform: 'uppercase',
+                    }}
+                  />
+                  <button
+                    onClick={() => {
+                      void handleEventCheckin();
+                    }}
+                    disabled={isCheckingIn || isCheckedIn}
+                    className="w-full py-3 rounded-full transition-all duration-200 mb-3"
+                    style={{
+                      backgroundColor: isCheckedIn ? '#C7C7C7' : '#2E1A1A',
+                      color: '#FFFFFF',
+                      fontSize: '16px',
+                      fontWeight: 500,
+                      border: 'none',
+                      cursor: isCheckingIn || isCheckedIn ? 'not-allowed' : 'pointer',
+                      boxShadow: '0 4px 12px rgba(46, 26, 26, 0.2)',
+                      opacity: isCheckingIn ? 0.7 : 1,
+                    }}
+                  >
+                    {isCheckedIn ? 'Checked In' : isCheckingIn ? 'Checking In...' : 'Confirm Check-in'}
+                  </button>
+
+                  <p style={{ fontSize: '12px', color: '#6B6B6B', textAlign: 'center' }}>
+                    Enter organizer code to verify attendance
+                  </p>
+                </>
+              )}
+              {checkinNotice && (
+                <p className="mt-3" style={{ fontSize: '13px', color: '#2E1A1A', textAlign: 'center' }}>
+                  {checkinNotice}
                 </p>
               )}
             </div>

@@ -8,6 +8,7 @@ import { BookmarksPage } from './pages/BookmarksPage';
 import { LoginPage } from './pages/LoginPage';
 import { PostEventPage } from './pages/PostEventPage';
 import { EventDetailPage } from './pages/EventDetailPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { AIChatbot } from './components/AIChatbot';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
@@ -49,6 +50,7 @@ export default function App() {
           <Route path="/event/:id" element={<EventDetailPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/post" element={<ProtectedRoute><PostEventPage /></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><ProfilePage /></ProtectedRoute>} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         

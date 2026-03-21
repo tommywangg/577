@@ -8,6 +8,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Map', path: '/map' },
   { label: 'Bookmarks', path: '/bookmarks' },
   { label: 'Post Event', path: '/post' },
+  { label: 'Profile', path: '/profile' },
 ];
 
 export function Navbar() {

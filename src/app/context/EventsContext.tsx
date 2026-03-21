@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { type Event } from '../data/eventsData';
+import { mockEvents, type Event } from '../data/eventsData';
 import { apiRequest } from '../lib/api';
 import { getLocalEventImage } from '../lib/localEventImage';
 import { isValidEventTime } from '../lib/eventDate';
@@ -172,7 +172,10 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       setTotal(normalized.length);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to fetch events.';
-      setError(message);
+      // Keep UI usable when backend is unstable (e.g., temporary 500 on list endpoint).
+      setEvents(mockEvents);
+      setTotal(mockEvents.length);
+      setError(`Backend unavailable: ${message}. Showing fallback events.`);
     } finally {
       setLoading(false);
     }

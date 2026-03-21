@@ -110,9 +110,9 @@ export function HomePage() {
           Events Near You
         </h2>
 
-        {error ? (
+        {error && (
           <div
-            className="rounded-xl p-6 text-center"
+            className="rounded-xl p-4 text-center mb-4"
             style={{
               backgroundColor: '#FFFFFF',
               boxShadow: '0 8px 24px rgba(46, 26, 26, 0.08)',
@@ -121,23 +121,23 @@ export function HomePage() {
           >
             {error}
           </div>
-        ) : (
-          <div
-            className="rounded-xl overflow-hidden"
-            style={{
-              boxShadow: '0 8px 24px rgba(46, 26, 26, 0.08)',
-            }}
-          >
-            <EventMap
-              events={events}
-              onMarkerClick={(id) => navigate(`/event/${id}`)}
-              onMarkerHover={setHoveredEventId}
-              hoveredEventId={hoveredEventId}
-              center={[34.0522, -118.2437]}
-              zoom={11}
-            />
-          </div>
         )}
+
+        <div
+          className="rounded-xl overflow-hidden"
+          style={{
+            boxShadow: '0 8px 24px rgba(46, 26, 26, 0.08)',
+          }}
+        >
+          <EventMap
+            events={events}
+            onMarkerClick={(id) => navigate(`/event/${id}`)}
+            onMarkerHover={setHoveredEventId}
+            hoveredEventId={hoveredEventId}
+            center={[34.0522, -118.2437]}
+            zoom={11}
+          />
+        </div>
       </section>
 
       {/* Featured Events Grid */}
