@@ -8,6 +8,7 @@ import { Search, SlidersHorizontal, Dice5, MapPin, Smartphone, Users } from 'luc
 import { extractEventDateKey, formatEventDateLabel, formatEventTimeLabel } from '../lib/eventDate';
 import { ApiError, apiRequest } from '../lib/api';
 import { type Event } from '../data/eventsData';
+import { toast } from 'sonner';
 
 function normalizeDate(value: string) {
   return extractEventDateKey(value);
@@ -60,6 +61,7 @@ export function ExplorePage() {
   const [showFilters, setShowFilters] = useState(true);
   const [isRollingDice, setIsRollingDice] = useState(false);
   const [isDiceJoining, setIsDiceJoining] = useState(false);
+  const [joinLockMap, setJoinLockMap] = useState<Record<string, boolean>>({});
   const [diceNotice, setDiceNotice] = useState<string | null>(null);
   const [diceCandidate, setDiceCandidate] = useState<Event | null>(null);
   const [isShakeMatching, setIsShakeMatching] = useState(false);
@@ -71,8 +73,12 @@ export function ExplorePage() {
   const [isRequestingShakePermission, setIsRequestingShakePermission] = useState(false);
   const shakeCooldownRef = useRef(0);
   const shakeLastMagnitudeRef = useRef<number | null>(null);
-  const { events, loading, error, fetchEvents, updateEvent } = useEvents();
+  const { events, loading, error, fetchEvents, registerForEvent } = useEvents();
   const normalizedSelectedDate = normalizeDate(selectedDate);
+  const isDiceCandidateLocked = diceCandidate
+    ? Boolean(joinLockMap[diceCandidate.id]) ||
+      window.localStorage.getItem(`luma_join_lock_${diceCandidate.id}`) === '1'
+    : false;
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -164,6 +170,7 @@ export function ExplorePage() {
 
   const handleConfirmDiceJoin = async () => {
     if (!diceCandidate || isDiceJoining) return;
+    if (isDiceCandidateLocked) return;
 
     if (diceCandidate.currentParticipants >= diceCandidate.participantLimit) {
       setDiceNotice('Selected event is full. Roll again.');
@@ -172,17 +179,39 @@ export function ExplorePage() {
 
     setIsDiceJoining(true);
     try {
-      await updateEvent(diceCandidate.id, {
-        currentParticipants: diceCandidate.currentParticipants + 1,
-      });
+      await registerForEvent(diceCandidate.id);
       setDiceNotice(`Joined "${diceCandidate.title}" successfully.`);
+      toast.success(`Joined "${diceCandidate.title}" successfully.`);
+      setJoinLockMap((prev) => ({ ...prev, [diceCandidate.id]: true }));
+      window.localStorage.setItem(`luma_join_lock_${diceCandidate.id}`, '1');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) {
+      if (err instanceof ApiError && err.status === 409) {
+        setDiceNotice('You already registered for this event.');
+        setJoinLockMap((prev) => ({ ...prev, [diceCandidate.id]: true }));
+        window.localStorage.setItem(`luma_join_lock_${diceCandidate.id}`, '1');
+        toast.error('You already registered for this event.');
+      } else if (err instanceof ApiError && err.status === 410) {
+        setDiceNotice('Selected event is full.');
+        setJoinLockMap((prev) => ({ ...prev, [diceCandidate.id]: true }));
+        window.localStorage.setItem(`luma_join_lock_${diceCandidate.id}`, '1');
+        toast.error('Selected event is full.');
+      } else if (err instanceof ApiError && (err.status === 400 || err.status === 422)) {
+        setDiceNotice(err.message || 'Join failed. Event is full or already registered.');
+        setJoinLockMap((prev) => ({ ...prev, [diceCandidate.id]: true }));
+        window.localStorage.setItem(`luma_join_lock_${diceCandidate.id}`, '1');
+        toast.error(err.message || 'Join failed. Event is full or already registered.');
+      } else if (err instanceof ApiError && err.status === 403) {
         setDiceNotice('Join blocked by backend permissions (403).');
+        setJoinLockMap((prev) => ({ ...prev, [diceCandidate.id]: true }));
+        window.localStorage.setItem(`luma_join_lock_${diceCandidate.id}`, '1');
+        toast.error('Join blocked by backend permissions (403).');
       } else if (err instanceof ApiError && err.status === 401) {
         setDiceNotice('Please sign in first.');
+        toast.error('Please sign in first.');
       } else {
-        setDiceNotice(err instanceof Error ? err.message : 'Failed to join selected event.');
+        const message = err instanceof Error ? err.message : 'Failed to join selected event.';
+        setDiceNotice(message);
+        toast.error(message);
       }
     } finally {
       setIsDiceJoining(false);
@@ -699,17 +728,17 @@ export function ExplorePage() {
                         onClick={() => {
                           void handleConfirmDiceJoin();
                         }}
-                        disabled={isDiceJoining}
+                        disabled={isDiceJoining || isDiceCandidateLocked}
                         className="px-4 py-2 rounded-full"
                         style={{
-                          backgroundColor: '#2E1A1A',
+                          backgroundColor: isDiceCandidateLocked ? '#C7C7C7' : '#2E1A1A',
                           color: '#FFFFFF',
                           border: 'none',
-                          cursor: isDiceJoining ? 'not-allowed' : 'pointer',
-                          opacity: isDiceJoining ? 0.7 : 1,
+                          cursor: isDiceJoining || isDiceCandidateLocked ? 'not-allowed' : 'pointer',
+                          opacity: isDiceJoining || isDiceCandidateLocked ? 0.7 : 1,
                         }}
                       >
-                        {isDiceJoining ? 'Joining...' : 'Confirm Join'}
+                        {isDiceCandidateLocked ? 'Join Unavailable' : isDiceJoining ? 'Joining...' : 'Confirm Join'}
                       </button>
                       <button
                         onClick={() => {

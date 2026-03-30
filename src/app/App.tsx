@@ -12,6 +12,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { AIChatbot } from './components/AIChatbot';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { Toaster } from 'sonner';
 
 function ProtectedRoute({ children }: { children: JSX.Element }) {
   const { isAuthenticated, loading } = useAuth();
@@ -56,6 +57,7 @@ export default function App() {
         
         {/* Global AI Chatbot */}
         <AIChatbot />
+        <Toaster position="top-right" richColors closeButton />
       </BrowserRouter>
         </BookmarkProvider>
       </EventsProvider>

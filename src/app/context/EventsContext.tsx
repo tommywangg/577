@@ -42,6 +42,9 @@ interface EventListResponse {
 interface EventResponse {
   event: EventRead;
 }
+interface RegisterEventResponse {
+  event?: EventRead;
+}
 
 interface ListEventsParams {
   category?: string;
@@ -85,6 +88,7 @@ interface EventsContextType {
   getEventById: (id: string) => Promise<Event | null>;
   createEvent: (input: CreateEventInput) => Promise<Event>;
   updateEvent: (id: string, input: UpdateEventInput) => Promise<Event>;
+  registerForEvent: (id: string) => Promise<Event | null>;
   deleteEvent: (id: string) => Promise<void>;
 }
 
@@ -269,6 +273,25 @@ export function EventsProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const registerForEvent = useCallback(async (id: string): Promise<Event | null> => {
+    const payload = await apiRequest<RegisterEventResponse | EventResponse>(`/api/v1/events/${id}/register`, {
+      method: 'POST',
+    });
+
+    const eventPayload =
+      payload && typeof payload === 'object' && 'event' in payload
+        ? (payload as RegisterEventResponse).event
+        : undefined;
+
+    if (eventPayload) {
+      const normalized = normalizeEvent(eventPayload);
+      setEvents((prev) => prev.map((event) => (event.id === id ? normalized : event)));
+      return normalized;
+    }
+
+    return getEventById(id);
+  }, [getEventById]);
+
   const deleteEvent = useCallback(async (id: string) => {
     await apiRequest<{ success: boolean }>(`/api/v1/events/${id}`, {
       method: 'DELETE',
@@ -288,9 +311,10 @@ export function EventsProvider({ children }: { children: ReactNode }) {
       getEventById,
       createEvent,
       updateEvent,
+      registerForEvent,
       deleteEvent,
     }),
-    [events, total, loading, error, fetchEvents, getEventById, createEvent, updateEvent, deleteEvent]
+    [events, total, loading, error, fetchEvents, getEventById, createEvent, updateEvent, registerForEvent, deleteEvent]
   );
 
   return <EventsContext.Provider value={value}>{children}</EventsContext.Provider>;

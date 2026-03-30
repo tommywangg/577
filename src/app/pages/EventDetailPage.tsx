@@ -3,8 +3,9 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useEvents } from '../context/EventsContext';
 import { useAuth } from '../context/AuthContext';
 import { categories } from '../data/eventsData';
-import { ApiError } from '../lib/api';
+import { ApiError, apiRequest } from '../lib/api';
 import { ArrowLeft, Calendar, MapPin, Users, Mail, Phone, Share2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { ImageWithFallback } from '../components/figma/ImageWithFallback';
 import {
   formatEventDateLabel,
@@ -17,7 +18,6 @@ import {
   getOrCreateEventCheckinCode,
   hasUserCheckedIn,
   recordEventCheckin,
-  verifyEventCheckinCode,
   type EventCheckinRecord,
 } from '../lib/eventCheckin';
 import { awardBadgesForUser } from '../lib/badges';
@@ -43,7 +43,7 @@ function splitAddress(address: string) {
 export function EventDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { events, getEventById, updateEvent, deleteEvent } = useEvents();
+  const { events, getEventById, updateEvent, registerForEvent, deleteEvent } = useEvents();
   const { user } = useAuth();
 
   const [event, setEvent] = useState(events.find((e) => e.id === id) || null);
@@ -51,6 +51,7 @@ export function EventDetailPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isJoining, setIsJoining] = useState(false);
+  const [joinLocked, setJoinLocked] = useState(false);
   const [isCheckingIn, setIsCheckingIn] = useState(false);
   const [isCheckedIn, setIsCheckedIn] = useState(false);
   const [checkinCodeInput, setCheckinCodeInput] = useState('');
@@ -128,6 +129,14 @@ export function EventDetailPage() {
 
     setIsCheckedIn(hasUserCheckedIn(event.id, user.id));
   }, [event, user]);
+
+  useEffect(() => {
+    if (!event?.id) {
+      setJoinLocked(false);
+      return;
+    }
+    setJoinLocked(window.localStorage.getItem(`luma_join_lock_${event.id}`) === '1');
+  }, [event?.id]);
 
   if (!event) {
     return (
@@ -244,18 +253,40 @@ export function EventDetailPage() {
     if (isJoining || !event) return;
     setIsJoining(true);
     try {
-      const updated = await updateEvent(event.id, {
-        currentParticipants: event.currentParticipants + 1,
-      });
-      setEvent(updated);
+      const updated = await registerForEvent(event.id);
+      if (updated) setEvent(updated);
       setJoinNotice('Joined successfully.');
+      toast.success('Joined successfully.');
+      setJoinLocked(true);
+      window.localStorage.setItem(`luma_join_lock_${event.id}`, '1');
     } catch (error) {
-      if (error instanceof ApiError && error.status === 403) {
-        setJoinNotice('Join failed: backend forbids this operation (403). Backend needs a dedicated join/attend API.');
+      if (error instanceof ApiError && error.status === 409) {
+        setJoinNotice('You already registered for this event.');
+        setJoinLocked(true);
+        window.localStorage.setItem(`luma_join_lock_${event.id}`, '1');
+        toast.error('You already registered for this event.');
+      } else if (error instanceof ApiError && error.status === 410) {
+        setJoinNotice('This event is full.');
+        setJoinLocked(true);
+        window.localStorage.setItem(`luma_join_lock_${event.id}`, '1');
+        toast.error('This event is full.');
+      } else if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+        setJoinNotice(error.message || 'Join failed. Event is full or already registered.');
+        setJoinLocked(true);
+        window.localStorage.setItem(`luma_join_lock_${event.id}`, '1');
+        toast.error(error.message || 'Join failed. Event is full or already registered.');
+      } else if (error instanceof ApiError && error.status === 403) {
+        setJoinNotice('Join failed: backend forbids this operation (403).');
+        setJoinLocked(true);
+        window.localStorage.setItem(`luma_join_lock_${event.id}`, '1');
+        toast.error('Join failed: backend forbids this operation (403).');
       } else if (error instanceof ApiError && error.status === 401) {
         setJoinNotice('Please sign in first.');
+        toast.error('Please sign in first.');
       } else {
-        setJoinNotice(error instanceof Error ? error.message : 'Failed to join event.');
+        const message = error instanceof Error ? error.message : 'Failed to join event.';
+        setJoinNotice(message);
+        toast.error(message);
       }
     } finally {
       setIsJoining(false);
@@ -309,13 +340,13 @@ export function EventDetailPage() {
       return;
     }
 
-    if (!verifyEventCheckinCode(event.id, normalizedCode)) {
-      setCheckinNotice('Invalid check-in code. Please ask organizer for the correct code.');
-      return;
-    }
-
     setIsCheckingIn(true);
     try {
+      await apiRequest(`/api/v1/events/${event.id}/checkin`, {
+        method: 'POST',
+        body: { code: normalizedCode },
+      });
+
       const record = recordEventCheckin(event.id, user.id, {
         title: event.title,
         category: event.category,
@@ -341,8 +372,23 @@ export function EventDetailPage() {
           minute: '2-digit',
         })}.${badgeSuffix}`
       );
+      toast.success('Check-in completed.');
     } catch (error) {
-      setCheckinNotice(error instanceof Error ? error.message : 'Check-in failed.');
+      if (error instanceof ApiError && error.status === 401) {
+        setCheckinNotice('Please sign in first.');
+        toast.error('Please sign in first.');
+      } else if (error instanceof ApiError && error.status === 409) {
+        setIsCheckedIn(true);
+        setCheckinNotice('You already checked in.');
+        toast.error('You already checked in.');
+      } else if (error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+        setCheckinNotice(error.message || 'Invalid check-in code.');
+        toast.error(error.message || 'Invalid check-in code.');
+      } else {
+        const message = error instanceof Error ? error.message : 'Check-in failed.';
+        setCheckinNotice(message);
+        toast.error(message);
+      }
     } finally {
       setIsCheckingIn(false);
     }
@@ -555,25 +601,25 @@ export function EventDetailPage() {
                 onClick={() => {
                   void handleJoinEvent();
                 }}
-                disabled={isJoining || isOwner || isFull}
+                disabled={isJoining || isOwner || isFull || joinLocked}
                 className="w-full py-3 rounded-full transition-all duration-200 mb-4"
                 style={{
-                  backgroundColor: isOwner || isFull ? '#C7C7C7' : '#2E1A1A',
+                  backgroundColor: isOwner || isFull || joinLocked ? '#C7C7C7' : '#2E1A1A',
                   color: '#FFFFFF',
                   fontSize: '16px',
                   fontWeight: 500,
                   border: 'none',
-                  cursor: isJoining || isOwner || isFull ? 'not-allowed' : 'pointer',
+                  cursor: isJoining || isOwner || isFull || joinLocked ? 'not-allowed' : 'pointer',
                   boxShadow: '0 4px 12px rgba(46, 26, 26, 0.2)',
                   opacity: isJoining ? 0.7 : 1,
                 }}
                 onMouseEnter={(e) => {
-                  if (isJoining || isOwner || isFull) return;
+                  if (isJoining || isOwner || isFull || joinLocked) return;
                   e.currentTarget.style.transform = 'translateY(-2px)';
                   e.currentTarget.style.boxShadow = '0 6px 16px rgba(46, 26, 26, 0.3)';
                 }}
                 onMouseLeave={(e) => {
-                  if (isJoining || isOwner || isFull) return;
+                  if (isJoining || isOwner || isFull || joinLocked) return;
                   e.currentTarget.style.transform = 'translateY(0)';
                   e.currentTarget.style.boxShadow = '0 4px 12px rgba(46, 26, 26, 0.2)';
                 }}
@@ -582,6 +628,8 @@ export function EventDetailPage() {
                   ? 'Organizer Event'
                   : isFull
                     ? 'Event Full'
+                    : joinLocked
+                      ? 'Join Unavailable'
                     : isJoining
                       ? 'Joining...'
                       : 'Join Event'}
