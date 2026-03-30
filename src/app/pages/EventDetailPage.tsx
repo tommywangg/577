@@ -15,7 +15,6 @@ import {
 } from '../lib/eventDate';
 import {
   getEventCheckins,
-  getOrCreateEventCheckinCode,
   hasUserCheckedIn,
   recordEventCheckin,
   type EventCheckinRecord,
@@ -119,7 +118,13 @@ export function EventDetailPage() {
       return;
     }
 
-    setEventCheckinCode(getOrCreateEventCheckinCode(event.id));
+    if (user && event.userId === user.id) {
+      void apiRequest<{ checkinCode: string }>(`/api/v1/events/${event.id}/checkin-code`)
+        .then((res) => setEventCheckinCode(res.checkinCode))
+        .catch(() => setEventCheckinCode('------'));
+    } else {
+      setEventCheckinCode('');
+    }
     setCheckinRecords(getEventCheckins(event.id));
 
     if (!user) {
